@@ -254,6 +254,189 @@ def lrp(D):
     D['lrp'] = [list(v) for _, v in sorted(g.items())]
 
 
+def pdf_text(url):
+    with tempfile.TemporaryDirectory() as t:
+        p = os.path.join(t, 'r.pdf')
+        with open(p, 'wb') as f:
+            f.write(get(url))
+        return subprocess.run(['pdftotext', '-layout', p, '-'], check=True, capture_output=True, text=True).stdout
+
+
+WEEKLY = 'https://agriculture.mo.gov/Market/pdf/weeklysummary.pdf'       # Missouri Department of Agriculture
+MON = {m: i for i, m in enumerate('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(), 1)}
+
+
+def newer(old, d):
+    """Refuse a posted copy older than the one on file."""
+    if old and d < old:
+        raise ValueError(f'posted copy ({d}) is older than the one on file ({old})')
+
+
+def futures(D, t):
+    """Feeder cattle closes from the state's weekly summary: the last day of the week with a price."""
+    m = re.search(r'Jefferson City.*?([A-Z][a-z]{2} \d{1,2}, \d{4})', t)
+    head = dt.datetime.strptime(m.group(1), '%b %d, %Y').date()
+    fri = head - dt.timedelta(days=(head.weekday() - 4) % 7)
+    blk = t[t.index('Fdr Cattle'):]
+    blk = blk[:blk.index('Milk')]
+    table = []
+    for line in blk.splitlines():
+        r = re.search(r'\b(' + '|'.join(MON) + r')\s+((?:(?:\d+\.\d+|-{2,})\s+){4}(?:\d+\.\d+|-{2,}))\s*$', line)
+        if r:
+            table.append((MON[r.group(1)], [None if '-' in x else float(x) for x in r.group(2).split()]))
+    day = max(i for _, v in table for i in range(5) if v[i] is not None)
+    d = (fri - dt.timedelta(days=4 - day)).isoformat()
+    out, y, last = {}, int(d[:4]), int(d[5:7])
+    for mo, v in table:
+        if mo < last:
+            y += 1
+        last = mo
+        if v[day] is not None:
+            out[f'{y}-{mo:02d}'] = v[day]
+    if len(out) < 4 or not all(80 < x < 800 for x in out.values()):
+        raise ValueError(f'feeder futures not read: {out}')
+    newer(D['fut']['d'], d)
+    D['fut'] = {'d': d, 'feeder': out}
+
+
+def pigs(D, t):
+    s = t[t.index('NATIONAL DIRECT DELIVERED FEEDER PIG REPORT'):]
+    d = dt.datetime.strptime(re.search(r'(\d\d/\d\d/\d\d)\s+Receipts', s).group(1), '%m/%d/%y').date().isoformat()
+    line = r'([\d,]+) head,\s+([\d.]+)-([\d.]+), weighted.*?average\s+(\d+\.\d+)'
+    a = re.search(r'\bCash:\s+' + line, s[:1500], re.S)
+    b = re.search(r'Feeder pigs 40 pounds basis: Cash\s+' + line, s[:3000], re.S)
+    rows = [[n, *map(float, m.group(2, 3, 4)), int(m.group(1).replace(',', ''))]
+            for n, m in (('Weaned pigs, cash', a), ('Feeder pigs, 40 lb, cash', b))]
+    if not all(r[1] <= r[3] <= r[2] for r in rows):
+        raise ValueError(f'feeder pigs not read: {rows}')
+    newer(D['pigs']['d'], d)
+    D['pigs'] = {'d': d, 'rows': rows}
+
+
+def on_feed(D, t):
+    """Cattle on Feed appears in the state summary once a month; other weeks keep the last one."""
+    if not re.search(r'Cattle on Feed (Up|Down|Unchanged)', t):
+        return
+    s = ' '.join(re.sub(r'\s{6,}.*', '', x).strip() for x in t[re.search(r'Cattle on Feed (Up|Down|Unchanged)', t).start():].splitlines()[:30])
+    a = re.search(r'totaled ([\d.]+) million head on ([A-Z][a-z]+) 1, (\d{4})', s)
+    b = re.search(r'was (\d+) percent (below|above)', s)
+    c = re.search(r'Placements in feedlots during ([A-Z][a-z]+) totaled ([\d.]+) million head, (\d+) percent (below|above)', s)
+    if not (a and b and c):
+        raise ValueError('cattle on feed text not read')
+    word = {'below': 'down', 'above': 'up'}
+    month = dt.datetime.strptime(f'{a.group(2)} {a.group(3)}', '%B %Y').date()
+    tail = {'down': 'Smaller supplies support feeder prices.', 'up': 'Larger supplies weigh on feeder prices.'}[word[b.group(2)]]
+    if month.isoformat() < D.get('cof', ''):
+        return
+    if month.isoformat() == D.get('cof'):
+        return
+    m = re.search(r'Jefferson City.*?([A-Z][a-z]{2} \d{1,2}, \d{4})', t)
+    head = dt.datetime.strptime(m.group(1), '%b %d, %Y').date()
+    d = (head - dt.timedelta(days=(head.weekday() - 4) % 7)).isoformat()      # USDA releases it on a Friday
+    sign = '−' if c.group(4) == 'below' else '+'
+    D['facts'][0] = {'n': f'{a.group(1)} million', 't': f'cattle on feed {a.group(2)} 1, {word[b.group(2)]} {b.group(1)}% from a year ago. {tail}',
+                     's': 'USDA Cattle on Feed', 'd': d}
+    D['facts'][1] = {'n': f'{sign}{c.group(3)}%', 't': f'cattle placed on feed in {c.group(1)}, against a year ago.', 's': 'USDA Cattle on Feed', 'd': d}
+    D['cof'] = month.isoformat()
+
+
+def hay(D):
+    t = pdf_text(REPORT.format(2929))
+    d = dt.datetime.strptime(re.search(r'(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2} \d{1,2}, \d{4})', t).group(1), '%b %d, %Y').date().isoformat()
+    out, cur = {}, None
+    for line in t.splitlines():
+        h = re.match(r'\s*(Alfalfa|Mixed Grass) - ([A-Za-z/]+) \((?:Ask|Bid|Trade)?/?Per (Ton|Bale)\)', line)
+        if h:
+            g = h.group(2).split('/')
+            g = ' to '.join(sorted(g, key=['Utility', 'Fair', 'Good', 'Premium', 'Supreme'].index) if {*g} <= {'Utility', 'Fair', 'Good', 'Premium', 'Supreme'} else g)
+            cur = f'{h.group(1).capitalize()}, {g.lower()}' if h.group(3) == 'Ton' else None
+        elif re.match(r'\s*[A-Z][A-Za-z ]+ - .*\(', line):
+            cur = None
+        elif cur:
+            r = re.search(r'\s(\d+\.\d\d)(?:-(\d+\.\d\d))?\s', line + ' ')
+            if r:
+                lo, hi = float(r.group(1)), float(r.group(2) or r.group(1))
+                o = out.get(cur, (lo, hi))
+                out[cur] = (min(lo, o[0]), max(hi, o[1]))
+    if len(out) < 3 or not all(20 <= a <= b <= 900 for a, b in out.values()):
+        raise ValueError(f'hay not read: {out}')
+    newer(D['hay']['d'], d)
+    D['hay'] = {'d': d, 'rows': [[k, *v] for k, v in out.items()]}
+
+
+def corn(D):
+    t = pdf_text(REPORT.format(2932))
+    d = dt.datetime.strptime(re.search(r'Grain Report for (\d{1,2}/\d{1,2}/\d{4})', t).group(1), '%m/%d/%Y').date().isoformat()
+    s = t[t.index('Yellow Corn (Bulk)'):t.index('Sorghum (Bulk)')]
+    rows = []
+    for name, pat in (('Corn, Kansas City', r'Kansas City'), ('Corn, St. Louis', r'St\. Louis[A-Za-z ]*?'), ('Corn, central Missouri', r'Central'),
+                      ('Corn, southeast Missouri', r'Southeast Missouri')):
+        m = re.search(r'^\s*' + pat + r'\s+Bid\s.*?\s(\d\.\d{4})(?:-(\d\.\d{4}))?\s', s, re.M)
+        if m:
+            rows.append([name, round(float(m.group(1)), 2), round(float(m.group(2) or m.group(1)), 2)])
+    if len(rows) < 3 or not all(1 < a <= b < 15 for _, a, b in rows):
+        raise ValueError(f'corn not read: {rows}')
+    newer(D['corn']['d'], d)
+    D['corn'] = {'d': d, 'rows': rows}
+
+
+def boxed(D):
+    r = json.loads(get('https://mpr.datamart.ams.usda.gov/services/v1.1/reports/2453/Current%20Cutout%20Values?lastReports=8'))['results']
+    p = sorted((dt.datetime.strptime(x['report_date'], '%m/%d/%Y').date(), float(x['choice_600_900_current'])) for x in r)
+    d, v = p[-1]
+    ago = [x for x in p if x[0] <= d - dt.timedelta(days=7)]
+    if not ago or not 100 < v < 900:
+        raise ValueError('boxed beef not read')
+    c = v - ago[-1][1]
+    newer(D['facts'][2]['d'], d.isoformat())
+    D['facts'][2] = {'n': f'${v:.2f}', 't': f'Choice boxed beef per cwt, {"up" if c >= 0 else "down"} ${abs(c):.2f} on the week. It sets what packers can pay for finished cattle.',
+                     's': 'USDA', 'd': d.isoformat()}
+
+
+def farm_copy(D):
+    """farm.json: a copy of public figures the owner's own models download each day. EIA, FRED and USDA's outlook files refuse
+    GitHub's servers, so this is the only automatic source for fuel and the USDA outlook."""
+    with open(os.path.join(os.path.dirname(DATA), 'farm.json'), encoding='utf-8') as f:
+        F = json.load(f)
+    for k, lo, hi in (('diesel', 1, 15), ('gas', 1, 12)):
+        if F.get(k):
+            d, p = F[k][-1]
+            if lo < p < hi and d >= D['fuel'][k]['d']:
+                D['fuel'][k] = {'p': p, 'd': d, 's': 'EIA, Midwest'}
+    by = D['ers'].setdefault('by', {})
+    for k, s in (F.get('outlook') or {}).items():
+        if k in ('fed', 'hog', 'chick', 'turkey', 'egg') and s['d'] >= by.get(k, {}).get('d', '') and len(s['q']) == len(s['v']) >= 5:
+            base = D['ers']
+            old = dict(zip(base['q'][:base['from_']], base[k]))
+            same = [(old[q], v) for q, v in list(zip(s['q'], s['v']))[:s['from_']] if q in old]
+            if not all(abs(a - b) <= .1 * a for a, b in same):
+                raise ValueError(f'outlook for {k} does not match the quarters already on file')
+            by[k] = {x: s[x] for x in ('d', 'q', 'v', 'from_')}
+    return F
+
+
+def drought(D, F):
+    """Missouri's share in severe drought or worse; the newer of the Drought Monitor's own service and the farm copy."""
+    now, year = dt.date.today(), None
+    rows = [r for r in (F or {}).get('drought', [])]
+    try:
+        u = ('https://usdmdataservices.unl.edu/api/StateStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=29&startdate='
+             f'{(now - dt.timedelta(days=400)):%-m/%-d/%Y}&enddate={now:%-m/%-d/%Y}&statisticsType=1')
+        L = [x.strip().split(',') for x in get(u).decode().splitlines()]
+        i, j = L[0].index('MapDate'), L[0].index('D2')
+        rows += [[f'{x[i][:4]}-{x[i][4:6]}-{x[i][6:8]}', None, float(x[j])] for x in L[1:] if len(x) > j]
+    except Exception:
+        if not rows:
+            raise
+    rows.sort(key=lambda r: r[0])
+    d, _, v = rows[-1]
+    ago = (dt.date.fromisoformat(d) - dt.timedelta(days=364)).isoformat()
+    past = [r for r in rows if r[0] <= ago]
+    newer(D['facts'][3]['d'], d)
+    tail = '' if not past else f', {"unchanged from" if round(v) == round(past[-1][2]) else "up from" if v > past[-1][2] else "down from"} {past[-1][2]:.0f}% a year ago'
+    D['facts'][3] = {'n': f'{v:.0f}%', 't': f'of Missouri in severe drought or worse{tail}. Short grass and hay can force early selling.', 's': 'U.S. Drought Monitor', 'd': d}
+
+
 def main():
     with open(DATA, encoding='utf-8') as f:
         D = json.load(f)
@@ -294,6 +477,20 @@ def main():
         ok += 1
     except Exception as e:
         bad.append(f'insurance: {type(e).__name__}: {e}')
+    weekly, copy = [], []
+
+    def state(f):
+        if not weekly:
+            weekly.append(pdf_text(WEEKLY))
+        f(D, weekly[0])
+    for name, f in (('feeder futures', lambda: state(futures)), ('feeder pigs', lambda: state(pigs)), ('cattle on feed', lambda: state(on_feed)),
+                    ('hay', lambda: hay(D)), ('corn', lambda: corn(D)), ('boxed beef', lambda: boxed(D)),
+                    ('fuel and outlook', lambda: copy.append(farm_copy(D))), ('drought', lambda: drought(D, copy[0] if copy else None))):
+        try:
+            f()
+            ok += 1
+        except Exception as e:
+            bad.append(f'{name}: {type(e).__name__}: {e}')
     try:
         news(D)
     except Exception as e:

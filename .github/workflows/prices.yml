@@ -3,6 +3,9 @@ on:
   schedule:
     - cron: "20 0,3,13,16,19,22 * * *"
   workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: [farm.json]      # the owner's PC sent new fuel, drought or outlook figures
 permissions:
   contents: write
 concurrency:
@@ -21,4 +24,5 @@ jobs:
           git add data.json
           git diff --cached --quiet && exit 0
           git -c user.name=price-bot -c user.email=actions@users.noreply.github.com commit -q -m "Prices $(date -u +%FT%H:%MZ)"
+          git -c user.name=price-bot -c user.email=actions@users.noreply.github.com pull -q --rebase origin main
           git push -q
