@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refresh data.json from USDA Market News (mymarketnews.ams.usda.gov) and Google News.
+"""Refresh data.json from USDA Market News reports (www.ams.usda.gov/mnreports) and Google News.
 
 Needs Python 3.9+ and pdftotext (poppler-utils). Run every 2-3 hours:  python3 update.py
 A report that cannot be fetched or parsed keeps its previous numbers and its previous date, so the site never shows
@@ -10,7 +10,8 @@ import email.utils, xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(HERE, 'data.json')
-MMN = 'https://mymarketnews.ams.usda.gov'
+# Market News' own archive (mymarketnews.ams.usda.gov) does not answer GitHub's servers; USDA posts the newest copy of each report here.
+REPORT = 'https://www.ams.usda.gov/mnreports/ams_{}.pdf'
 STATES = [1821, 1831, 1895, 1955, 2056, 2167]
 CATTLE = [1245, 3654, 1810, 1811, 1812, 1813, 1814, 1815, 1816, 1817, 1819, 1800, 1801, 1837, 1838, 1841, 1842, 1845, 1847]
 SHEEP = [1833, 1803, 1804, 1805, 1806, 1807]
@@ -22,11 +23,11 @@ NEWS = {'cattle': 'cattle market OR "feeder cattle" OR "cattle on feed"', 'hogs'
         'missouri': 'Missouri livestock OR Missouri cattle OR Missouri farmers'}
 
 
-def get(url, tries=3):
+def get(url, tries=2):
     for i in range(tries):
         try:
             rq = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (livestock price board)'})
-            with urllib.request.urlopen(rq, timeout=60) as r:
+            with urllib.request.urlopen(rq, timeout=40) as r:
                 return r.read()
         except Exception:
             if i == tries - 1:
@@ -34,20 +35,26 @@ def get(url, tries=3):
             time.sleep(4 * (i + 1))
 
 
+def report_date(t):
+    """'12/21/2026' or '12/13/2026 - 12/19/2026', as printed on the report."""
+    m = re.search(r'Report for:?\s+(\d{1,2}/\d{1,2}/\d{4})(?:\s*(?:-|to)\s*(\d{1,2}/\d{1,2}/\d{4}))?', t, re.I)
+    if m:
+        d = [dt.datetime.strptime(x, '%m/%d/%Y').strftime('%m/%d/%Y') for x in m.groups() if x]
+        return ' - '.join(d)
+    m = re.search(r'Agricultural Marketing Service\s+([A-Z][a-z]+ \d{1,2}, \d{4})', t)
+    if m:
+        return dt.datetime.strptime(m.group(1), '%B %d, %Y').strftime('%m/%d/%Y')
+    raise ValueError('no report date found')
+
+
 def latest(slug):
-    """(report date text, report text) of the newest release, looking back one month at the turn of a month."""
-    d = dt.date.today()
-    for _ in range(2):
-        docs = json.loads(get(f'{MMN}/get_previous_release/{slug}?type=month&month={d.month}&year={d.year}')).get('data') or []
-        if docs:
-            body = get(MMN + docs[0]['document_url'])
-            with tempfile.TemporaryDirectory() as t:
-                p = os.path.join(t, 'r.pdf')
-                with open(p, 'wb') as f:
-                    f.write(body)
-                return docs[0]['report_date'], subprocess.run(['pdftotext', '-layout', p, '-'], check=True, capture_output=True, text=True).stdout
-        d = d.replace(day=1) - dt.timedelta(days=1)
-    raise ValueError('no release found')
+    """(report date, report text) of the newest copy USDA has posted."""
+    with tempfile.TemporaryDirectory() as t:
+        p = os.path.join(t, 'r.pdf')
+        with open(p, 'wb') as f:
+            f.write(get(REPORT.format(slug)))
+        text = subprocess.run(['pdftotext', '-layout', p, '-'], check=True, capture_output=True, text=True).stdout
+    return report_date(text), text
 
 
 HDR = re.compile(r'^([A-Z][A-Z/ \-]+?(?: - .+?)?)\s*\((Per [^)]*)\)')
@@ -249,6 +256,9 @@ def main():
     for slug in STATES + CATTLE + SHEEP:
         try:
             d, t = latest(slug)
+            old = D['rep'].get(str(slug), {}).get('d')
+            if old and end_iso(d) < end_iso(old):
+                raise ValueError(f'posted copy ({d}) is older than the one on file ({old})')
             q = (sheep if slug in SHEEP else cattle)(rows(t))
             if not q:
                 raise ValueError('no price rows parsed')
@@ -262,11 +272,13 @@ def main():
             ok += 1
         except Exception as e:
             bad.append(f'{slug}: {type(e).__name__}: {e}')
-        time.sleep(1)      # Market News refuses rapid calls
+        time.sleep(1)
     for key, slug, f in daily(D):
         try:
             d, t = latest(slug)
             v, iso = f(t), end_iso(d)
+            if D['daily'][key] and iso < D['daily'][key][-1][0]:
+                raise ValueError(f'posted copy ({d}) is older than the one on file')
             D['daily'][key] = sorted([x for x in D['daily'][key] if x[0] != iso] + [[iso, v]])[-400:]
             ok += 1
         except Exception as e:
