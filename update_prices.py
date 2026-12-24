@@ -192,6 +192,11 @@ def daily(D):
         yield key, slug, f
 
 
+# Headlines about other countries' farms and shops; news on imports or tariffs that affect US prices still gets through.
+FOREIGN = re.compile(r'Sri Lanka|South Australia|Riverland|Queensland|Ireland|Irish|Scottish|Wales|\\bUK\\b|India\\b|Pakistan|Nigeria|Kenya|Ghana|'
+                     r'Philippine|Indonesia|Malaysia|Korea|Vietnam|Bangladesh|Nepal|Namibia|Fiji|Manitoba|Alberta|Hiru News|InDaily|Farmers Guardian', re.I)
+
+
 def news(D):
     items = {}
     for tag, q in NEWS.items():
@@ -199,7 +204,7 @@ def news(D):
         for it in ET.fromstring(get(url)).iter('item'):
             link, title = it.findtext('link') or '', it.findtext('title') or ''
             src = it.findtext('source') or ''
-            if not link.startswith('https://'):
+            if not link.startswith('https://') or (FOREIGN.search(f'{title} {src}') and not re.search(r'U\.?S\.? |tariff|import', title)):
                 continue
             t = re.sub(r'\s+-\s+' + re.escape(src) + r'$', '', title) if src else title
             d = email.utils.parsedate_to_datetime(it.findtext('pubDate')).date().isoformat()
