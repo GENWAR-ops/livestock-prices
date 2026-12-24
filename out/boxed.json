@@ -1,0 +1,48 @@
+{
+  "reportSection" : "Current Cutout Values",
+  "reportSections" : [ "Summary", "Current Cutout Values", "Change From Prior Day", "Composite Primal Values", "Current Volume", "Choice Cuts", "Select Cuts", "Choice and Select Cuts", "Ground Beef", "Blended Ground Beef", "Beef Trimmings" ],
+  "stats" : {
+    "totalRows:" : 2,
+    "returnedRows:" : 2,
+    "userAllowedRows:" : 99999
+  },
+  "results" : [ {
+    "report_date" : "12/23/2026",
+    "narrative" : null,
+    "trend" : null,
+    "choice_600_900_current" : "360.81",
+    "select_600_900_current" : "350.96",
+    "report_title" : "National Daily Boxed Beef Cutout & Boxed Beef Cuts - Negotiated Sales - PM (PDF) (LM_XB403)",
+    "slug_name" : "AMS_2453",
+    "slug_id" : "2453",
+    "office_name" : "Des Moines, IA",
+    "office_code" : "LS-NW",
+    "office_city" : "Des Moines",
+    "office_state" : "IA",
+    "market_location_name" : "Des Moines, IA",
+    "market_location_city" : "Des Moines",
+    "market_location_state" : "IA",
+    "market_type" : "Direct Livestock - LMR Beef",
+    "market_type_category" : "Direct Livestock - LMR Beef",
+    "published_date" : "12/23/2026 14:50:54"
+  }, {
+    "report_date" : "12/22/2026",
+    "narrative" : null,
+    "trend" : null,
+    "choice_600_900_current" : "363.49",
+    "select_600_900_current" : "354.80",
+    "report_title" : "National Daily Boxed Beef Cutout & Boxed Beef Cuts - Negotiated Sales - PM (PDF) (LM_XB403)",
+    "slug_name" : "AMS_2453",
+    "slug_id" : "2453",
+    "office_name" : "Des Moines, IA",
+    "office_code" : "LS-NW",
+    "office_city" : "Des Moines",
+    "office_state" : "IA",
+    "market_location_name" : "Des Moines, IA",
+    "market_location_city" : "Des Moines",
+    "market_location_state" : "IA",
+    "market_type" : "Direct Livestock - LMR Beef",
+    "market_type_category" : "Direct Livestock - LMR Beef",
+    "published_date" : "12/22/2026 14:55:19"
+  } ]
+}

@@ -1,0 +1,13 @@
+ams_2929.pdf | 200 364089 application/pdf | https://www.ams.usda.gov/mnreports/ams_2929.pdf
+ams_2932.pdf | 200 307350 application/pdf | https://www.ams.usda.gov/mnreports/ams_2932.pdf
+ams_2453.pdf | 200 330421 application/pdf | https://www.ams.usda.gov/mnreports/ams_2453.pdf
+ams_2461.pdf | 200 334709 application/pdf | https://www.ams.usda.gov/mnreports/ams_2461.pdf
+ams_2850.pdf | 200 290876 application/pdf | https://www.ams.usda.gov/mnreports/ams_2850.pdf
+ams_3192.pdf | 200 316160 application/pdf | https://www.ams.usda.gov/mnreports/ams_3192.pdf
+mda.pdf | 200 1035005 application/pdf | https://agriculture.mo.gov/Market/pdf/weeklysummary.pdf
+diesel.csv | 000 0  | https://fred.stlouisfed.org/graph/fredgraph.csv?id=GASDESMWW&cosd=2026-11-01
+gas.csv | 000 0  | https://fred.stlouisfed.org/graph/fredgraph.csv?id=GASREGMWW&cosd=2026-11-01
+usdm.csv | 200 4098 text/csv; charset=utf-8 | https://usdmdataservices.unl.edu/api/StateStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=29&startdate=12/1/2025&enddate=12/31/2026&statisticsType=1
+boxed.json | 200 1946 application/json | https://mpr.datamart.ams.usda.gov/services/v1.1/reports/2453/Current%20Cutout%20Values?lastReports=2
+boxed_sections.json | 200 1111 application/json | https://mpr.datamart.ams.usda.gov/services/v1.1/reports/2453?lastReports=1
+cof.html | 000 0  | https://esmis.nal.usda.gov/publication/cattle-feed
