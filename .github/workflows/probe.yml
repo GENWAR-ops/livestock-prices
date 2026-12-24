@@ -11,12 +11,13 @@ jobs:
       - run: |
           mkdir -p out; UA="Mozilla/5.0 (livestock price board)"
           g(){ c=$(curl -sL -A "$UA" -m 40 -o out/$1 -w '%{http_code} %{size_download} %{content_type}' "$2" || true); echo "$1 | $c | $2" >> out/log.txt; }
-          for s in 2929 2932 2453 2461 2850 3192; do g ams_$s.pdf https://www.ams.usda.gov/mnreports/ams_$s.pdf; pdftotext -layout out/ams_$s.pdf out/ams_$s.txt || true; done
-          g mda.pdf https://agriculture.mo.gov/Market/pdf/weeklysummary.pdf; pdftotext -layout out/mda.pdf out/mda.txt || true
-          g diesel.csv "https://fred.stlouisfed.org/graph/fredgraph.csv?id=GASDESMWW&cosd=2026-11-01"
-          g gas.csv "https://fred.stlouisfed.org/graph/fredgraph.csv?id=GASREGMWW&cosd=2026-11-01"
-          g usdm.csv "https://usdmdataservices.unl.edu/api/StateStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=29&startdate=12/1/2025&enddate=12/31/2026&statisticsType=1"
-          g boxed.json "https://mpr.datamart.ams.usda.gov/services/v1.1/reports/2453/Current%20Cutout%20Values?lastReports=2"
-          g boxed_sections.json "https://mpr.datamart.ams.usda.gov/services/v1.1/reports/2453?lastReports=1"
-          g cof.html https://esmis.nal.usda.gov/publication/cattle-feed
+          rm -rf out; mkdir -p out
+          g eia_rss.xml https://www.eia.gov/petroleum/gasdiesel/includes/gas_diesel_rss.xml
+          g eia_gas.html "https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=EMM_EPMR_PTE_R20_DPG&f=W"
+          g eia_diesel.html "https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=EMD_EPD2D_PTE_R20_DPG&f=W"
+          g wasde_page.html https://www.usda.gov/node/42884
+          g wasde.csv https://www.usda.gov/sites/default/files/documents/oce-wasde-report-data-2026-12.csv
+          g boxed.json "https://mpr.datamart.ams.usda.gov/services/v1.1/reports/2453/Current%20Cutout%20Values?lastReports=8"
+          (head -1 out/wasde.csv; grep -iE "steer|barrow|broiler|turkey|egg|lamb" out/wasde.csv | grep -i price) > out/w.csv || true; rm -f out/wasde.csv
+          tail -c 5000 out/eia_gas.html > out/g.html; tail -c 5000 out/eia_diesel.html > out/d.html; grep -o "oce-wasde-report-data-[^\"]*csv" out/wasde_page.html | tail -3 > out/links.txt || true; rm -f out/eia_*.html out/wasde_page.html
           rm -f out/*.pdf; git config user.name price-bot; git config user.email actions@users.noreply.github.com; git add out; git commit -qm out; git push -q
